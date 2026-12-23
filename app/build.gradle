@@ -6,7 +6,7 @@ android {
  packaging { jniLibs { useLegacyPackaging = true } }
  sourceSets { main {
   manifest.srcFile 'AndroidManifest.xml'
-  java.srcDirs = ['.']; java.includes = ['Clips.java','Cloud.java','Levels.java','Mist.java','Panel.java','Personal.java','Setup.java','Engine.java','English.java','Touch.java','Voice.java','Glass.java','Decoder.java','Phrases.java','Reselect.java','Mandarin.java','LocalSpeech.java','Skin.java','Finish.java','Gallery.java','vendor/**/*.java']
+  java.srcDirs = ['.']; java.includes = ['Clips.java','Cloud.java','Levels.java','Mist.java','Panel.java','Personal.java','Setup.java','Engine.java','English.java','Wordbook.java','Touch.java','Voice.java','Glass.java','Decoder.java','Phrases.java','Reselect.java','Mandarin.java','LocalSpeech.java','Skin.java','Finish.java','Gallery.java','vendor/**/*.java']
   jniLibs.srcDirs = ['lib']
   res.srcDirs = ['res']; assets.srcDirs = ['assets']
  } }

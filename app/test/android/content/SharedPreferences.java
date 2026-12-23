@@ -13,6 +13,7 @@ public class SharedPreferences extends HashMap<String,Object> {
   public Editor putInt(String k,int i){put(k,i);return this;}
   public Editor putLong(String k,long l){put(k,l);return this;}
   public Editor remove(String k){SharedPreferences.this.remove(k);return this;}
+  public Editor clear(){SharedPreferences.this.clear();return this;}
   public void apply(){}
  }
 }

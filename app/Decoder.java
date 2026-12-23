@@ -6,9 +6,9 @@ final class Decoder {
  static final String[] RULES={"in / ing","en / eng","an / ang","z / zh","c / ch","s / sh","n / l","f / h"};
  private static final Map<String,String> TERMS=new HashMap<>();
  static {
-  for(String t:("GitHub GitLab Git GPT ChatGPT DeepSeek OpenAI Gemini Claude Codex AI Android APK App Wi-Fi iOS iPhone iPad macOS Windows Linux Ubuntu HarmonyOS "+
-    "Python Java Kotlin Swift Flutter JavaScript TypeScript Node React HTML CSS SQL JSON XML YAML HTTP HTTPS API SDK IDE USB NFC VPN URL DNS SSH CPU GPU RAM SSD PC PDF ZIP MP3 MP4 PNG JPG GIF "+
-    "Docker Chrome Google Microsoft Edge Word Excel PPT Office QQ WeChat Bilibili Steam Minecraft Bluetooth AirPods MacBook VSCode ADB Root Pro Max Plus UI UX Bug OK Hello World Test AndroidStudio Telegram YouTube TikTok").split(" ")){
+  for(String t:("GitHub GitLab Git GPT ChatGPT DeepSeek OpenAI Gemini Claude Anthropic Antigravity DeepMind NotebookLM Grok xAI Llama Mistral Qwen Kimi Doubao Cursor Windsurf Copilot Ollama vLLM HuggingFace Perplexity NVIDIA Codex AI LLM AGI AIGC MCP RAG LoRA Sora PyTorch ONNX Android APK App Wi-Fi iOS iPhone iPad macOS Windows Linux Ubuntu HarmonyOS "+
+    "Python Java Kotlin Swift Flutter JavaScript TypeScript Golang Rust Node React NextJS Vue HTML CSS SQL JSON XML YAML HTTP HTTPS API SDK IDE CLI USB NFC VPN URL DNS SSH CPU GPU RAM SSD PC PDF ZIP MP3 MP4 PNG JPG GIF "+
+    "Docker Kubernetes Chrome Google Microsoft Edge Word Excel PPT Office QQ WeChat Bilibili Steam Minecraft Bluetooth AirPods MacBook VSCode ADB Root Pro Max Plus UI UX Bug OK Hello World Test AndroidStudio Telegram YouTube TikTok").split(" ")){
    TERMS.put(t.replace("-","").toLowerCase(Locale.ROOT),t);
   }
  }

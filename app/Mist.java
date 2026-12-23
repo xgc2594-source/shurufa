@@ -47,10 +47,11 @@ public class Mist extends InputMethodService {
  }
  public void onCreate(){
   super.onCreate();personal=new Personal(this);voice=new Voice(this);
+  final android.content.SharedPreferences customStore=getSharedPreferences(Wordbook.STORE,0);
   new Thread(()->{
    Engine data=null;English enData=null;boolean zhErr=false,enErr=false;
    try(InputStream in=getAssets().open("words.bin")){data=new Engine(in);}catch(IOException ex){zhErr=true;}
-   try(InputStream in=getAssets().open("en.bin")){enData=new English(in);}catch(IOException ex){enErr=true;}
+   try(InputStream in=getAssets().open("en.bin")){enData=new English(in);enData.syncCustom(customStore,personal.settings);}catch(IOException ex){enErr=true;}
    if(data!=null&&enData!=null)data.attach(enData);
    final Engine fData=data;final English fEn=enData;final boolean fZhErr=zhErr,fEnErr=enErr;
    ui.post(()->{if(!closed){engine=fData;english=fEn;failed=fZhErr;enFailed=fEnErr;refresh();}});
@@ -97,6 +98,7 @@ public class Mist extends InputMethodService {
  }
  void refresh(){
   if(panel==null||panel.bar==null)return;
+  if(english!=null)english.syncCustom(getSharedPreferences(Wordbook.STORE,0),personal.settings);
   panel.closeList();panel.bar.removeAllViews();panel.strip.scrollTo(0,0);first=null;options=Collections.emptyList();
   if(panel.spelling!=null){panel.spelling.setText(py);panel.spelling.setVisibility(py.isEmpty()?View.INVISIBLE:View.VISIBLE);}
   if(voice.recording()){
@@ -116,8 +118,8 @@ public class Mist extends InputMethodService {
     List<Engine.Option> assoc=new ArrayList<>();
     String learnedNext=pending==null?personal.next():personal.next(pending.choice.text);
     if(!learnedNext.isEmpty()&&Personal.isAsciiWord(learnedNext)){
-     int li=english.findExact(learnedNext.toLowerCase(Locale.ROOT));
-     assoc.add(new Engine.Option(learnedNext,"",false,0,li>=0?english.zh[li]:"常用"));
+     String hint=english.lookupHint(learnedNext);
+     assoc.add(new Engine.Option(learnedNext,"",false,0,hint.isEmpty()?"常用":hint));
     }
     for(Engine.Option nw:english.nextWords(prevEn,5)){
      boolean dup=false;for(Engine.Option a:assoc)if(a.text.equalsIgnoreCase(nw.text)){dup=true;break;}

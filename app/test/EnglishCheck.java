@@ -85,7 +85,71 @@ public class EnglishCheck {
   user.reorder(ap,"app");
   check(ap.get(0).text.equals("application")&&!ap.get(0).hint.isEmpty(),"English personal rank & hint preserved");
 
-  // 9. Never-blank guarantee on random gibberish
+  // 9. Built-in modern AI vocabulary, translations, prefix/subseq/later-letter/correction & bigrams
+  List<Engine.Option> antPref=en.query("ant","ant",true,null,10);
+  check(hasWord(antPref,"Anthropic",6)&&hasWord(antPref,"Antigravity",6),"prefix ant -> Anthropic & Antigravity");
+  List<Engine.Option> anthExact=en.query("anthropic","anthropic",true,null,6);
+  check(anthExact.get(0).text.equals("Anthropic")&&anthExact.get(0).hint.contains("AI"),"exact Anthropic + zh");
+  List<Engine.Option> agExact=en.query("antigravity","antigravity",true,null,6);
+  check(agExact.get(0).text.equals("Antigravity")&&agExact.get(0).hint.contains("AI"),"exact Antigravity + zh");
+  check(hasWord(en.query("antg","antg",true,null,10),"Antigravity",4),"subseq antg -> Antigravity");
+  check(hasWord(en.query("gravity","gravity",true,null,10),"Antigravity",6),"later-letters gravity -> Antigravity");
+  check(hasWord(en.query("antropic","antropic",true,null,8),"Anthropic",2),"missing-letter antropic -> Anthropic");
+  check(hasWord(en.query("antigravty","antigravty",true,null,8),"Antigravity",2),"missing-letter antigravty -> Antigravity");
+  check(hasFix(en.query("anthorpic","anthorpic",true,null,8),"Anthropic",2),"typo anthorpic -> ≈Anthropic");
+  check(hasFix(en.query("antigrvaity","antigrvaity",true,null,8),"Antigravity",2),"typo antigrvaity -> ≈Antigravity");
+  for(String ai:"claude:Claude gemini:Gemini deepseek:DeepSeek ollama:Ollama mcp:MCP rag:RAG llm:LLM qwen:Qwen kimi:Kimi huggingface:HuggingFace perplexity:Perplexity pytorch:PyTorch onnx:ONNX notebooklm:NotebookLM deepmind:DeepMind".split(" ")){
+   String[] kv=ai.split(":");
+   List<Engine.Option> res=en.query(kv[0],kv[0],true,null,5);
+   check(res.get(0).text.equals(kv[1])&&!res.get(0).hint.isEmpty(),"built-in AI term "+kv[1]);
+  }
+  check(hasWord(en.nextWords("anthropic",6),"Claude",2),"bigram anthropic -> Claude");
+  check(hasWord(en.nextWords("antigravity",6),"agent",2),"bigram antigravity -> agent");
+  check(hasWord(en.nextWords("ai",6),"agent",2),"bigram ai -> agent");
+
+  // 10. Custom Wordbook: multi-format import, preset packs, live sync, custom override, typo fix, export & clear
+  android.content.Context mockCtx=new android.content.Context();
+  android.content.SharedPreferences prefs=mockCtx.getSharedPreferences("prefs",0);
+  android.content.SharedPreferences store=mockCtx.getSharedPreferences(Wordbook.STORE,0);
+  String sampleImport="\uFEFF# comment line\n// another comment\nword,translation\n"
+   +"MyAgentX\t我的专属智能体\n"
+   +"FooBarTool\t/fuː/\t音标三列词\n"
+   +"PromptKit,提示词工具包\n"
+   +"NanoLLM:微型大模型\n"
+   +"HyperFlow = 超流引擎\n"
+   +"FastSync - 极速同步\n"
+   +"CloudMesh 云网格\n"
+   +"AlphaOne, BetaTwo, GammaThree\n"
+   +"Anthropic\t我的自定义翻译\n";
+  Wordbook.ImportResult ir=Wordbook.importText(store,prefs,sampleImport);
+  check(ir.added==11&&ir.updated==0,"wordbook multi-format import count="+ir.added);
+  en.syncCustom(store,prefs);
+  check(en.query("myagentx","myagentx",true,null,6).get(0).text.equals("MyAgentX")&&en.query("myagentx","myagentx",true,null,6).get(0).hint.equals("我的专属智能体"),"custom exact TSV");
+  check(en.query("foobartool","foobartool",true,null,6).get(0).hint.equals("音标三列词"),"custom 3-col phonetic TSV");
+  check(en.query("promptkit","promptkit",true,null,6).get(0).hint.equals("提示词工具包"),"custom CSV");
+  check(en.query("nanollm","nanollm",true,null,6).get(0).hint.equals("微型大模型"),"custom colon");
+  check(en.query("hyperflow","hyperflow",true,null,6).get(0).hint.equals("超流引擎"),"custom equals");
+  check(en.query("fastsync","fastsync",true,null,6).get(0).hint.equals("极速同步"),"custom dash");
+  check(en.query("cloudmesh","cloudmesh",true,null,6).get(0).hint.equals("云网格"),"custom space");
+  check(en.query("alphaone","alphaone",true,null,6).get(0).text.equals("AlphaOne")&&en.query("alphaone","alphaone",true,null,6).get(0).hint.equals("自定义词"),"custom comma bare list");
+  check(en.query("anthropic","anthropic",true,null,6).get(0).hint.equals("我的自定义翻译"),"custom overrides built-in zh");
+  check(hasWord(en.query("myag","myag",true,null,8),"MyAgentX",3),"custom prefix completion");
+  check(hasWord(en.query("agentx","agentx",true,null,8),"MyAgentX",6),"custom later-letters contains");
+  check(hasFix(en.query("myagnetx","myagnetx",true,null,8),"MyAgentX",3),"custom spell correction");
+  String exported=Wordbook.exportText(store);
+  check(exported.contains("MyAgentX\t我的专属智能体")&&exported.contains("PromptKit\t提示词工具包"),"wordbook export text");
+  Wordbook.removeOne(store,prefs,"anthropic");
+  en.syncCustom(store,prefs);
+  check(en.query("anthropic","anthropic",true,null,6).get(0).hint.equals("AI安全公司"),"remove custom restores built-in");
+  Wordbook.ImportResult packRes=Wordbook.importPack(store,prefs,-1);
+  check(packRes.added>=200,"import all 4 preset packs: "+packRes.added);
+  en.syncCustom(store,prefs);
+  check(hasWord(en.query("vibe","vibe",true,null,8),"VibeCoding",4),"preset AI pack VibeCoding live");
+  Wordbook.clearAll(store,prefs);
+  en.syncCustom(store,prefs);
+  check(Wordbook.count(store)==0&&en.custom.size()==0,"wordbook clearAll & live sync");
+
+  // 11. Never-blank guarantee on random gibberish
   check(!en.query("fghjkl","fghjkl",true,null,8).isEmpty(),"gibberish fallback non-empty");
   Random r=new Random(42);
   for(int i=0;i<300;i++){

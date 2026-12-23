@@ -272,7 +272,7 @@ final class Engine {
   boolean syllable=exact>=0&&u(exact+2)==3;
   String term=english?Decoder.term(raw):null;
   if(syllable)words(set,raw,1,n,false);
-  if(term!=null)set.add(new Option(term,raw,false,n,englishDict!=null&&englishDict.findExact(raw)>=0?englishDict.zh[englishDict.findExact(raw)]:""));
+  if(term!=null)set.add(new Option(term,raw,false,n,englishDict!=null?englishDict.lookupHint(raw):""));
   words(set,raw,syllable?2:4,n,false);
   boolean mixed=n>=3&&find("+"+raw)>=0;
   if(mixed&&!syllable)words(set,"+"+raw,2,n,false);
@@ -292,10 +292,10 @@ final class Engine {
     words(set,topFix.key,2,n,true);
    }
   }
-  boolean enExact=english&&englishDict!=null&&exact<0&&!mixed&&n>=3&&englishDict.findExact(raw)>=0;
+  Option enExactOpt=(english&&englishDict!=null&&exact<0&&!mixed&&n>=3)?englishDict.lookupExactOption(raw):null;
+  boolean enExact=enExactOpt!=null;
   if(enExact&&origCost>220){
-   int ei=englishDict.findExact(raw);
-   if(englishDict.freq[ei]>=200)set.add(new Option(englishDict.words[ei],raw,false,n,englishDict.zh[ei]));
+   set.add(enExactOpt);
   }
   if(n>=7&&!sentences.isEmpty()&&exact<0&&!mixed){
    set.add(new Option(sentences.get(0).text,raw,false,n));

@@ -1,14 +1,18 @@
 package app.suixin.mist;
+import android.content.SharedPreferences;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Offline English word prediction, association, Chinese translation hint, and spell correction. */
+/** Offline English word prediction, association, Chinese translation hint, spell correction, and custom wordbook overlay. */
 final class English {
+ static final int CUSTOM_FREQ = 248;
  final String[] keys, words, zh;
  final int[] freq, masks, highFreqIdx;
  final int[] letterStart = new int[27];
  final HashMap<Integer, int[]> bigrams = new HashMap<>();
+ volatile Wordbook.Index custom = Wordbook.Index.EMPTY;
+ private long customVer = -1L;
 
  static byte[] readAll(InputStream src) throws IOException {
   ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(4096, src.available()));
@@ -87,6 +91,19 @@ final class English {
   }
  }
 
+ void syncCustom(SharedPreferences store, SharedPreferences prefs) {
+  if (store == null) return;
+  long ver = prefs == null ? 0L : prefs.getLong(Wordbook.VER_KEY, 0L);
+  if (ver != customVer) {
+   custom = Wordbook.load(store);
+   customVer = ver;
+  }
+ }
+
+ void setCustom(Wordbook.Index idx) {
+  custom = idx == null ? Wordbook.Index.EMPTY : idx;
+ }
+
  int findExact(String q) {
   int lo = 0, hi = keys.length - 1;
   while (lo <= hi) {
@@ -107,6 +124,43 @@ final class English {
    else hi = mid;
   }
   return lo;
+ }
+
+ private String wordAt(Wordbook.Index cx, int id) {
+  return id >= 0 ? words[id] : cx.words[~id];
+ }
+
+ private String zhAt(Wordbook.Index cx, int id) {
+  if (id >= 0) return zh[id];
+  int ci = ~id;
+  if (!cx.zh[ci].isEmpty()) return cx.zh[ci];
+  int bi = findExact(cx.keys[ci]);
+  return bi >= 0 ? zh[bi] : "自定义词";
+ }
+
+ private int freqAt(int id) {
+  return id >= 0 ? freq[id] : CUSTOM_FREQ;
+ }
+
+ String lookupHint(String q) {
+  if (q == null || q.isEmpty()) return "";
+  String low = Wordbook.normalizeKey(q);
+  if (low.isEmpty()) return "";
+  Wordbook.Index cx = custom;
+  int ci = cx.findExact(low);
+  if (ci >= 0) return zhAt(cx, ~ci);
+  int bi = findExact(low);
+  return bi >= 0 ? zh[bi] : "";
+ }
+
+ Engine.Option lookupExactOption(String raw) {
+  String low = raw.toLowerCase(Locale.ROOT);
+  Wordbook.Index cx = custom;
+  int ci = cx.findExact(low);
+  if (ci >= 0) return new Engine.Option(cx.words[ci], low, false, raw.length(), zhAt(cx, ~ci));
+  int bi = findExact(low);
+  if (bi >= 0 && freq[bi] >= 200) return new Engine.Option(words[bi], low, false, raw.length(), zh[bi]);
+  return null;
  }
 
  static String formatCase(String canonical, String raw) {
@@ -225,7 +279,7 @@ final class English {
  }
 
  private int bigramBonus(int wordIdx, int[] prevNext) {
-  if (prevNext == null) return 0;
+  if (prevNext == null || wordIdx < 0) return 0;
   for (int i = 0; i < prevNext.length; i++) {
    if (prevNext[i] == wordIdx) return 140 - i * 8;
   }
@@ -235,6 +289,7 @@ final class English {
  List<Engine.Option> query(String raw, String spatial, boolean correct, String prevWord, int limit) {
   List<Engine.Option> result = new ArrayList<>();
   if (raw == null || raw.isEmpty()) return result;
+  Wordbook.Index cx = custom;
   String q = raw.toLowerCase(Locale.ROOT);
   int n = q.length();
   int[] prevNext = null;
@@ -244,15 +299,20 @@ final class English {
   }
 
   LinkedHashMap<String, Engine.Option> out = new LinkedHashMap<>();
+  int cExact = cx.findExact(q);
   int exact = findExact(q);
+  boolean hasExact = cExact >= 0 || exact >= 0;
 
-  // 1. Exact match (always #1 when present)
-  if (exact >= 0) {
+  // 1. Exact match (custom word overrides built-in display & translation)
+  if (cExact >= 0) {
+   String text = formatCase(cx.words[cExact], raw);
+   out.put(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zhAt(cx, ~cExact)));
+  } else if (exact >= 0) {
    String text = formatCase(words[exact], raw);
    out.put(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zh[exact]));
   }
 
-  // 2. Prefix completion (first letter or first several letters)
+  // 2. Prefix completion (first letter or first several letters) across built-in + custom wordbook
   int lo = lowerBound(q);
   int hi = lowerBound(q + "{");
   TopK prefixTop = new TopK(Math.max(16, limit));
@@ -263,22 +323,31 @@ final class English {
    int score = freq[i] * 4 - extra * (n == 1 ? 2 : 4) + bigramBonus(i, prevNext);
    prefixTop.offer(i, score);
   }
-
-  // For single letter (first-letter prediction), include raw letter right after top 2 words if not already exact
-  if (n == 1) {
-   int addBeforeRaw = exact >= 0 ? 16 : 3;
-   for (int i = 0; i < Math.min(addBeforeRaw, prefixTop.size); i++) {
-    int idx = prefixTop.idx[i];
-    String text = formatCase(words[idx], raw);
-    out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zh[idx]));
+  if (cx.size() > 0) {
+   int clo = cx.lowerBound(q), chi = cx.lowerBound(q + "{");
+   for (int i = clo; i < chi; i++) {
+    if (i == cExact) continue;
+    int extra = cx.keys[i].length() - n;
+    int score = CUSTOM_FREQ * 4 + 20 - extra * (n == 1 ? 2 : 4);
+    prefixTop.offer(~i, score);
    }
-   if (exact < 0) {
+  }
+
+  // For single letter (first-letter prediction), include raw letter right after top words if not already exact
+  if (n == 1) {
+   int addBeforeRaw = hasExact ? 16 : 3;
+   for (int i = 0; i < Math.min(addBeforeRaw, prefixTop.size); i++) {
+    int id = prefixTop.idx[i];
+    String text = formatCase(wordAt(cx, id), raw);
+    out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zhAt(cx, id)));
+   }
+   if (!hasExact) {
     out.putIfAbsent(q, new Engine.Option(raw, q, false, n, "字母"));
    }
    for (int i = addBeforeRaw; i < prefixTop.size && out.size() < limit; i++) {
-    int idx = prefixTop.idx[i];
-    String text = formatCase(words[idx], raw);
-    out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zh[idx]));
+    int id = prefixTop.idx[i];
+    String text = formatCase(wordAt(cx, id), raw);
+    out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zhAt(cx, id)));
    }
    return new ArrayList<>(out.values());
   }
@@ -288,10 +357,14 @@ final class English {
   if (correct && spatial != null && !spatial.isEmpty()) {
    String sq = spatial.toLowerCase(Locale.ROOT);
    if (!sq.equals(q)) {
+    int csp = cx.findExact(sq);
+    if (csp >= 0 && csp != cExact) {
+     fixTop.offer(~csp, CUSTOM_FREQ * 5 + 340);
+    }
     int spExact = findExact(sq);
     if (spExact >= 0 && spExact != exact) {
      fixTop.offer(spExact, freq[spExact] * 5 + 320 + bigramBonus(spExact, prevNext));
-    } else {
+    } else if (csp < 0) {
      int slo = lowerBound(sq), shi = lowerBound(sq + "{");
      for (int i = slo; i < Math.min(shi, slo + 40); i++) {
       fixTop.offer(i, freq[i] * 4 + 140 - (keys[i].length() - n) * 4);
@@ -300,12 +373,12 @@ final class English {
    }
   }
 
-  // 4. Keyboard-proximity weighted spell correction (full-word + prefix-typo)
-  if (correct && n >= 2 && n <= 24) {
+  // 4. Keyboard-proximity weighted spell correction (full-word + prefix-typo) across built-in + custom
+  if (correct && n >= 2 && n <= 32) {
    int maxCost = n == 2 ? 7 : n == 3 ? 12 : n == 4 ? 14 : 18;
    int maxBitDiff = n <= 3 ? 1 : 2;
    int qMask = letterMask(q);
-   int[] p2 = new int[28], p1 = new int[28], cur = new int[28];
+   int[] p2 = new int[36], p1 = new int[36], cur = new int[36];
    for (int i = 0; i < keys.length; i++) {
     if (i == exact) continue;
     String w = keys[i];
@@ -320,8 +393,22 @@ final class English {
      fixTop.offer(i, sc);
     }
    }
+   for (int i = 0; i < cx.size(); i++) {
+    if (i == cExact) continue;
+    String w = cx.keys[i];
+    int wn = w.length();
+    if (Math.abs(wn - n) > (n >= 5 ? 2 : 1)) continue;
+    int wMask = cx.masks[i];
+    if (Integer.bitCount(qMask & ~wMask) > maxBitDiff || Integer.bitCount(wMask & ~qMask) > maxBitDiff) continue;
+    int cost = editCost(q, w, maxCost, p2, p1, cur);
+    if (cost <= maxCost) {
+     int sc = CUSTOM_FREQ * 5 + 25 - cost * 38;
+     if (w.charAt(0) == q.charAt(0)) sc += 30;
+     fixTop.offer(~i, sc);
+    }
+   }
    // Prefix-typo correction when user is mid-word (e.g. beut -> beautiful, trnas -> translate, keyba -> keyboard)
-   if (n >= 4 && exact < 0 && prefixTop.size < 3) {
+   if (n >= 4 && !hasExact && prefixTop.size < 3) {
     char c0 = q.charAt(0), c1 = q.charAt(1);
     for (int k = 0; k < highFreqIdx.length; k++) {
      int i = highFreqIdx[k];
@@ -339,10 +426,25 @@ final class English {
       fixTop.offer(i, sc);
      }
     }
+    for (int i = 0; i < cx.size(); i++) {
+     String w = cx.keys[i];
+     int wn = w.length();
+     if (wn <= n || wn > n + 10) continue;
+     char w0 = w.charAt(0);
+     if (w0 != c0 && w0 != c1 && !Touch.near(w0, c0)) continue;
+     int cost = editCost(q, w.substring(0, n), 10, p2, p1, cur);
+     if (cost > 10 && wn > n + 1) {
+      cost = Math.min(cost, editCost(q, w.substring(0, n + 1), 10, p2, p1, cur));
+     }
+     if (cost <= 10) {
+      int sc = CUSTOM_FREQ * 4 + 20 - cost * 34 - (wn - n) * 5;
+      fixTop.offer(~i, sc);
+     }
+    }
    }
   }
 
-  // 5. Subsequence / abbreviation association (same first letter + later letters, e.g. msg -> message, bcs -> because)
+  // 5. Subsequence / abbreviation association (same first letter + later letters, e.g. msg -> message, antg -> Antigravity)
   TopK subseqTop = new TopK(8);
   int bucket = q.charAt(0) - 'a';
   if (n >= 2 && bucket >= 0 && bucket < 26) {
@@ -352,11 +454,20 @@ final class English {
     int sc = subseqScore(q, keys[i], freq[i]);
     if (sc > Integer.MIN_VALUE) subseqTop.offer(i, sc + bigramBonus(i, prevNext));
    }
+   if (cx.size() > 0) {
+    String first = q.substring(0, 1);
+    int cs = cx.lowerBound(first), ce = cx.lowerBound(first + "{");
+    for (int i = cs; i < ce; i++) {
+     if (i == cExact || cx.keys[i].startsWith(q)) continue;
+     int sc = subseqScore(q, cx.keys[i], CUSTOM_FREQ);
+     if (sc > Integer.MIN_VALUE) subseqTop.offer(~i, sc + 20);
+    }
+   }
   }
 
-  // 6. Suffix / contains association (later letters of a word, e.g. board -> keyboard, ware -> software, tion -> information)
+  // 6. Suffix / contains association (later letters of a word, e.g. board -> keyboard, gravity -> Antigravity)
   TopK containsTop = new TopK(8);
-  if (n >= 3 || (n == 2 && exact < 0 && prefixTop.size < 3 && subseqTop.size < 3)) {
+  if (n >= 3 || (n == 2 && !hasExact && prefixTop.size < 3 && subseqTop.size < 3)) {
    for (int k = 0; k < highFreqIdx.length; k++) {
     int i = highFreqIdx[k];
     if (i == exact) continue;
@@ -368,87 +479,97 @@ final class English {
     int sc = freq[i] * 3 + (ends ? 65 : 0) - (w.length() - n) * 4 + bigramBonus(i, prevNext);
     containsTop.offer(i, sc);
    }
+   for (int i = 0; i < cx.size(); i++) {
+    if (i == cExact) continue;
+    String w = cx.keys[i];
+    if (w.length() <= n || w.startsWith(q)) continue;
+    int pos = w.indexOf(q);
+    if (pos <= 0) continue;
+    boolean ends = pos + n == w.length();
+    int sc = CUSTOM_FREQ * 3 + 25 + (ends ? 65 : 0) - (w.length() - n) * 4;
+    containsTop.offer(~i, sc);
+   }
   }
 
   // Merge candidates cleanly in priority order:
-  boolean strongPrefix = prefixTop.size > 0 && (exact >= 0 || freq[prefixTop.idx[0]] >= 165);
-  boolean strongSubseq = exact < 0 && subseqTop.size > 0 && freq[subseqTop.idx[0]] >= 220 && subseqTop.sc[0] >= 920;
-  boolean strongFix = exact < 0 && fixTop.size > 0 && fixTop.sc[0] >= 700;
+  boolean strongPrefix = prefixTop.size > 0 && (hasExact || freqAt(prefixTop.idx[0]) >= 165);
+  boolean strongSubseq = !hasExact && subseqTop.size > 0 && freqAt(subseqTop.idx[0]) >= 220 && subseqTop.sc[0] >= 920;
+  boolean strongFix = !hasExact && fixTop.size > 0 && fixTop.sc[0] >= 700;
   boolean fixBeatsSubseq = strongFix && (!strongSubseq || fixTop.sc[0] >= 930);
 
-  if (exact < 0 && !strongPrefix) {
+  if (!hasExact && !strongPrefix) {
    if (fixBeatsSubseq) {
     for (int i = 0; i < Math.min(2, fixTop.size); i++) {
      if (fixTop.sc[i] < 650) break;
-     int idx = fixTop.idx[i];
-     String text = formatCase(words[idx], raw);
-     out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, true, n, zh[idx]));
+     int id = fixTop.idx[i];
+     String text = formatCase(wordAt(cx, id), raw);
+     out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, true, n, zhAt(cx, id)));
     }
    } else if (strongSubseq) {
     for (int i = 0; i < Math.min(2, subseqTop.size); i++) {
-     int idx = subseqTop.idx[i];
-     String text = formatCase(words[idx], raw);
-     out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zh[idx]));
+     int id = subseqTop.idx[i];
+     String text = formatCase(wordAt(cx, id), raw);
+     out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zhAt(cx, id)));
     }
    } else if (fixTop.size > 0) {
-    int idx = fixTop.idx[0];
-    String text = formatCase(words[idx], raw);
-    out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, true, n, zh[idx]));
+    int id = fixTop.idx[0];
+    String text = formatCase(wordAt(cx, id), raw);
+    out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, true, n, zhAt(cx, id)));
    }
    // Always offer literal raw text right next to typo/abbreviation suggestions so user is never trapped
    out.putIfAbsent(q, new Engine.Option(raw, q, false, n, "原文"));
   }
 
-  int prefixCap = exact >= 0 ? Math.min(3, prefixTop.size) : Math.min(5, prefixTop.size);
+  int prefixCap = hasExact ? Math.min(3, prefixTop.size) : Math.min(5, prefixTop.size);
   for (int i = 0; i < prefixCap && out.size() < limit; i++) {
-   int idx = prefixTop.idx[i];
-   String text = formatCase(words[idx], raw);
-   out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zh[idx]));
+   int id = prefixTop.idx[i];
+   String text = formatCase(wordAt(cx, id), raw);
+   out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zhAt(cx, id)));
   }
 
   if (strongFix && strongPrefix) {
    for (int i = 0; i < Math.min(2, fixTop.size) && out.size() < limit; i++) {
-    int idx = fixTop.idx[i];
-    String text = formatCase(words[idx], raw);
-    out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, true, n, zh[idx]));
+    int id = fixTop.idx[i];
+    String text = formatCase(wordAt(cx, id), raw);
+    out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, true, n, zhAt(cx, id)));
    }
   }
 
-  // Surface high-value later-letter/suffix compound associations (e.g. board -> keyboard, ware -> software, load -> download)
-  int containsEarly = containsTop.size > 0 && freq[containsTop.idx[0]] >= 200 ? Math.min(3, containsTop.size) : 0;
+  // Surface high-value later-letter/suffix compound associations (e.g. board -> keyboard, gravity -> Antigravity)
+  int containsEarly = containsTop.size > 0 && freqAt(containsTop.idx[0]) >= 200 ? Math.min(3, containsTop.size) : 0;
   for (int i = 0; i < containsEarly && out.size() < limit; i++) {
-   int idx = containsTop.idx[i];
-   String text = formatCase(words[idx], raw);
-   out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zh[idx]));
+   int id = containsTop.idx[i];
+   String text = formatCase(wordAt(cx, id), raw);
+   out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zhAt(cx, id)));
   }
 
   for (int i = 0; i < Math.min(4, subseqTop.size) && out.size() < limit; i++) {
-   int idx = subseqTop.idx[i];
-   String text = formatCase(words[idx], raw);
-   out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zh[idx]));
+   int id = subseqTop.idx[i];
+   String text = formatCase(wordAt(cx, id), raw);
+   out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zhAt(cx, id)));
   }
 
   for (int i = prefixCap; i < prefixTop.size && out.size() < limit; i++) {
-   int idx = prefixTop.idx[i];
-   String text = formatCase(words[idx], raw);
-   out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zh[idx]));
+   int id = prefixTop.idx[i];
+   String text = formatCase(wordAt(cx, id), raw);
+   out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zhAt(cx, id)));
   }
 
   for (int i = containsEarly; i < containsTop.size && out.size() < limit; i++) {
-   int idx = containsTop.idx[i];
-   String text = formatCase(words[idx], raw);
-   out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zh[idx]));
+   int id = containsTop.idx[i];
+   String text = formatCase(wordAt(cx, id), raw);
+   out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, false, n, zhAt(cx, id)));
   }
 
-  if (exact < 0 || (spatial != null && !spatial.equalsIgnoreCase(raw))) {
+  if (!hasExact || (spatial != null && !spatial.equalsIgnoreCase(raw))) {
    for (int i = 0; i < fixTop.size && out.size() < limit; i++) {
-    int idx = fixTop.idx[i];
-    String text = formatCase(words[idx], raw);
-    out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, true, n, zh[idx]));
+    int id = fixTop.idx[i];
+    String text = formatCase(wordAt(cx, id), raw);
+    out.putIfAbsent(text.toLowerCase(Locale.ROOT), new Engine.Option(text, q, true, n, zhAt(cx, id)));
    }
   }
 
-  if (exact < 0 && !out.containsKey(q)) {
+  if (!hasExact && !out.containsKey(q)) {
    out.put(q, new Engine.Option(raw, q, false, n, "原文"));
   }
   return new ArrayList<>(out.values());
@@ -457,7 +578,12 @@ final class English {
  // Helper for Chinese mode (mixed Chinese/English typing): lookup exact/prefix English words with Chinese hints.
  void augmentChinese(Engine.Choices out, String raw, boolean hasExactChinese, boolean hasAnyChinese, boolean correct) {
   int n = raw.length();
-  if (n < 2 || n > 24) return;
+  if (n < 2 || n > 32) return;
+  Wordbook.Index cx = custom;
+  int cExact = cx.findExact(raw);
+  if (cExact >= 0) {
+   out.add(new Engine.Option(cx.words[cExact], raw, false, n, zhAt(cx, ~cExact)));
+  }
   int exact = findExact(raw);
   if (exact >= 0) {
    boolean okShort = n >= 3 || freq[exact] >= 246 || !words[exact].equals(keys[exact]);
@@ -471,14 +597,23 @@ final class English {
    for (int i = lo; i < hi; i++) {
     if (i == exact) continue;
     int extra = keys[i].length() - n;
-    if (extra > 8) continue;
+    if (extra > 10) continue;
     if (freq[i] >= 160) pref.offer(i, freq[i] * 4 - extra * 5);
    }
-   for (int i = 0; i < pref.size; i++) {
-    int idx = pref.idx[i];
-    out.add(new Engine.Option(words[idx], raw, false, n, zh[idx]));
+   if (cx.size() > 0) {
+    int clo = cx.lowerBound(raw), chi = cx.lowerBound(raw + "{");
+    for (int i = clo; i < chi; i++) {
+     if (i == cExact) continue;
+     int extra = cx.keys[i].length() - n;
+     if (extra > 12) continue;
+     pref.offer(~i, CUSTOM_FREQ * 4 + 20 - extra * 5);
+    }
    }
-   if (correct && exact < 0 && !hasAnyChinese && pref.size == 0 && n >= 3) {
+   for (int i = 0; i < pref.size; i++) {
+    int id = pref.idx[i];
+    out.add(new Engine.Option(wordAt(cx, id), raw, false, n, zhAt(cx, id)));
+   }
+   if (correct && cExact < 0 && exact < 0 && !hasAnyChinese && pref.size == 0 && n >= 3) {
     List<Engine.Option> fixes = query(raw, raw, true, null, 3);
     for (Engine.Option opt : fixes) {
      if (opt.fix) out.add(opt);
