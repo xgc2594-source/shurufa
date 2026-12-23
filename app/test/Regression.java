@@ -89,9 +89,28 @@ public class Regression {
   Reselect undo=new Reselect(left,"suixin",Collections.nCopies(6,null),5,100);
   check(undo.valid(7,7,null,"随心",500),"reselect exact");
   check(!undo.valid(8,8,null,"随心",500)&&!undo.valid(7,7,null,"随性",500)&&!undo.valid(7,7,"选区","随心",500)&&!undo.valid(7,7,null,"随心",8100),"reselect rejects stale/moved/changed/selected");
+  // v0.6.5+ checks: non-blank fallback, bidirectional nasal, 3-letter/mixed/sentence repair, multi-fuzzy, Touch.near bounds
+  English enDict=new English(new FileInputStream("assets/en.bin"));
+  e.attach(enDict);
+  check(!Touch.near('A','B')&&!Touch.near('1','2'),"Touch.near rejects non-lowercase");
+  for(String k:new String[]{"vv","ii","uu","hi","shruf","pniy","hoa","xei","gie","zhon","zzzzz","fghj","translate"}){
+   check(!e.query(k,k,true).isEmpty(),"never blank: "+k);
+  }
+  for(String item:"hoa:好 xei:写 gie:给 shruf:输入法 pniy:拼音 zhogg:中国 penyou:朋友 mintian:明天 fanfa:方法 dianyin:电影 womne:我们 jintina:今天 mingtina:明天 zhonggou:中国 zaijina:再见 jintiantianqihoa:今天天气好 woxiangquchifna:我想去吃饭 mingtianqushagnban:明天去上班".split(" ")){
+   String[] kv=item.split(":");
+   check(e.query(kv[0],kv[0],true).stream().anyMatch(x->x.fix&&x.text.equals(kv[1])),"enhanced fix "+item);
+  }
+  check(e.query("womne","womne",true).get(0).text.equals("我们"),"womne promotes 我们");
+  check(e.query("jintina","jintina",true).get(0).text.equals("今天"),"jintina promotes 今天");
+  check(e.query("sisi","sisi",false,1<<5,true).stream().anyMatch(x->x.text.equals("试试")||x.text.equals("事实")),"multi-syllable fuzzy s/sh");
+  check(e.query("cangceng","cangceng",false,(1<<4)|(1<<1),true).stream().anyMatch(x->x.text.equals("长城")),"multi-syllable fuzzy c/ch + en/eng");
+  check(e.query("translate","translate",true).stream().anyMatch(x->x.text.equals("translate")&&!x.hint.isEmpty()),"mixed mode English dict + translation");
+  check(e.query("apple","apple",true).stream().anyMatch(x->x.text.equals("apple")&&x.hint.contains("苹果")),"mixed mode apple + translation");
   Random r=new Random(26);for(int i=0;i<500;i++){
    StringBuilder s=new StringBuilder();int n=r.nextInt(48)+1;while(n-->0)s.append((char)('a'+r.nextInt(26)));
-   for(Engine.Option opt:e.query(s.toString(),s.toString(),true))if(opt.used<1||opt.used>s.length()||opt.text.isEmpty())throw new AssertionError();
-  }check(true,"500 random sequences");System.out.println(total+" checks");
+   List<Engine.Option> randOpts=e.query(s.toString(),s.toString(),true);
+   if(randOpts.isEmpty())throw new AssertionError("empty candidates for "+s);
+   for(Engine.Option opt:randOpts)if(opt.used<1||opt.used>s.length()||opt.text.isEmpty())throw new AssertionError();
+  }check(true,"500 random sequences (all non-empty)");System.out.println(total+" checks");
  }
 }

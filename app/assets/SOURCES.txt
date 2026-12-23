@@ -4,3 +4,6 @@ https://github.com/SysAdminDoc/SwiftFloris/blob/06c51f41da09cea6e16d4bd4d30433eb
 words.bin: adaptation of 万象拼音 by amzxyz and contributors (zi, jichu, mixed dictionaries). CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ see CC-BY-4.0.txt. Changes: filter, normalize tones, reweight, add shortcuts, create initial keys, encode to binary. No endorsement implied.
 https://github.com/amzxyz/rime_wanxiang/tree/d9707efda8840d488d6199b4b4dd0c1e7dadbe62/dicts
 https://github.com/amzxyz/rime-wanxiang-data
+en.bin: adaptation of ECDICT by skywind3000. MIT License, see ECDICT-LICENSE.txt. Changes: filter common vocabulary and inflections, extract concise Chinese translations, add modern tech terms and next-word associations, encode to compact binary.
+https://github.com/skywind3000/ECDICT
+

@@ -4,8 +4,13 @@ import java.util.*;
 final class Clips {
  static final int LIMIT=20;
  final LinkedList<String> rows=new LinkedList<>();
+ static boolean hasFourDigits(String s){
+  int run=0;
+  for(int i=0;i<s.length();i++){char c=s.charAt(i);if(c>='0'&&c<='9'){if(++run>=4)return true;}else run=0;}
+  return false;
+ }
  static boolean privateText(String s){
-  return s.length()>4096||s.trim().isEmpty()||s.matches("(?s).*[0-9]{4,}.*")||s.contains("验证码")||s.contains("密码")||s.contains("sk-")||s.toLowerCase(Locale.ROOT).contains("password");
+  return s.length()>4096||s.trim().isEmpty()||hasFourDigits(s)||s.contains("验证码")||s.contains("密码")||s.contains("sk-")||s.toLowerCase(Locale.ROOT).contains("password");
  }
  void remember(String s){
   if(privateText(s))return;

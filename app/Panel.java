@@ -3,7 +3,12 @@ import android.view.*;
 import android.widget.*;
 import android.graphics.drawable.*;
 import android.util.TypedValue;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import java.util.ArrayList;
 import java.util.List;
 import static app.suixin.mist.Glass.Key.*;
 
@@ -14,14 +19,16 @@ final class Panel {
  TextView spelling;
  HorizontalScrollView strip;
  ScrollView expanded;
- Glass.Key arrow;
+ Glass.Key arrow,shiftKey;
  Glass.Wave wave;
  TextView caption,hint;
  ScrollView transcript;
+ final ArrayList<Glass.Key> letterKeys=new ArrayList<>();
+ final ArrayList<Character> letterChars=new ArrayList<>();
  void showText(String text){
   if(caption==null||text.contentEquals(caption.getText()))return;
   caption.setText(text);final ScrollView target=transcript;
-  target.post(()->{if(target==transcript)target.fullScroll(View.FOCUS_DOWN);});
+  if(target!=null)target.post(()->{if(target==transcript)target.fullScroll(View.FOCUS_DOWN);});
  }
  int accent,ink,h;boolean wide;Finish finish;int activeRow;
  Panel(Mist m){
@@ -44,6 +51,54 @@ final class Panel {
    view.setPadding(dp(8),0,dp(8),0);view.setMinWidth(dp(41));
    view.setTextSize(TypedValue.COMPLEX_UNIT_DIP,17);
   }return view;
+ }
+ void formatOption(Glass.Key view,Engine.Option o,boolean primary,boolean inStrip){
+  String top=m.label(o);
+  if(o.hint.isEmpty()){
+   view.setText(top);
+   return;
+  }
+  view.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);
+  view.setSingleLine(false);
+  view.setMaxLines(2);
+  view.setLineSpacing(0,0.90f);
+  view.setEllipsize(TextUtils.TruncateAt.END);
+  if(inStrip){
+   view.setTextSize(TypedValue.COMPLEX_UNIT_DIP,wide?13:15);
+   view.setPadding(dp(9),dp(1),dp(9),dp(1));
+   view.setMinWidth(dp(48));
+  }else{
+   view.setTextSize(TypedValue.COMPLEX_UNIT_DIP,wide?13:15);
+   view.setPadding(dp(6),dp(2),dp(6),dp(2));
+  }
+  int hintColor=(view.getCurrentTextColor()&0x00ffffff)|0xc4000000;
+  SpannableString sp=new SpannableString(top+"\n"+o.hint);
+  int subStart=top.length()+1;
+  sp.setSpan(new RelativeSizeSpan(wide?0.74f:0.70f),subStart,sp.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+  sp.setSpan(new ForegroundColorSpan(hintColor),subStart,sp.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+  view.setText(sp);
+ }
+ Glass.Key candidate(Engine.Option o,boolean primary,Runnable action){
+  if(o.hint.isEmpty()){
+   return chip(m.label(o),primary?2:4,action);
+  }
+  Glass.Key view=key(bar,"",0,primary?2:4,action);
+  if(primary)finish.first(view,true);
+  formatOption(view,o,primary,true);
+  return view;
+ }
+ void updateCase(){
+  if(m.num)return;
+  for(int i=0;i<letterKeys.size();i++){
+   char c=letterChars.get(i);
+   letterKeys.get(i).setText(String.valueOf(m.en&&m.caps==0?c:Character.toUpperCase(c)));
+  }
+  if(shiftKey!=null&&finish!=null){
+   int role=m.caps>0?Skin.ACTION:Skin.FN;
+   finish.cap(shiftKey,role,2,0);
+   shiftKey.setText(m.caps==2?"锁定":"大写");
+   shiftKey.setContentDescription(m.caps==2?"大写锁定":m.caps==1?"首字母大写":"大写");
+  }
  }
  Glass.Key key(LinearLayout r,String s,float w,int kind,Runnable action){
   Glass.Key t=new Glass.Key(m);t.setText(s);t.setGravity(Gravity.CENTER);
@@ -85,7 +140,7 @@ final class Panel {
   showClips(current,hidden,empty,false);
  }
  void showClips(String current,boolean hidden,String empty,boolean confirm){
-  if(!canPaste())return;
+  if(!canPaste()||expanded==null||keyboard==null)return;
   clipping=true;choices.removeAllViews();keyboard.setVisibility(View.GONE);expanded.setVisibility(View.VISIBLE);expanded.scrollTo(0,0);
   bar.removeAllViews();strip.scrollTo(0,0);arrow.symbol(UP,"收起剪贴板");
   chip("返回",3,m::refresh);chip("刷新",5,this::clipboard);
@@ -116,23 +171,25 @@ final class Panel {
  void toggle(){
   if(clipping){m.refresh();return;}
   if(m.py.isEmpty()){m.requestHideSelf(0);return;}
+  if(expanded==null||keyboard==null)return;
   if(expanded.getVisibility()==View.VISIBLE){closeList();return;}
   List<Engine.Option> list=m.options;
   if(list.isEmpty()){m.msg("暂无更多候选");return;}
   choices.removeAllViews();LinearLayout line=null;int slots=0;
   for(Engine.Option o:list){
-   int span=o.text.length()>5?4:o.text.length()>2?2:1;
+   int span=!o.hint.isEmpty()?(o.text.length()>10?4:2):(o.text.length()>5?4:o.text.length()>2?2:1);
    if(line==null||slots+span>4){line=row(choices,h);line.setWeightSum(4);line.setGravity(Gravity.START);slots=0;}
-   String label=m.label(o);
-   Glass.Key view=key(line,label,span,o==m.first?2:4,()->m.choose(o));
-   view.setPadding(dp(4),0,dp(4),0);view.setEllipsize(TextUtils.TruncateAt.END);
+   Glass.Key view=key(line,o.hint.isEmpty()?m.label(o):"",span,o==m.first?2:4,()->m.choose(o));
+   if(!o.hint.isEmpty())formatOption(view,o,o==m.first,false);
+   else{view.setPadding(dp(4),0,dp(4),0);view.setEllipsize(TextUtils.TruncateAt.END);}
    m.bindForget(view,o);slots+=span;
   }
   keyboard.setVisibility(View.GONE);expanded.setVisibility(View.VISIBLE);expanded.scrollTo(0,0);arrow.symbol(UP,"收起候选");
  }
  void draw(){
   clipping=false;
-  root.removeAllViews();wave=null;hint=null;arrow=null;expanded=null;keyboard=null;caption=null;transcript=null;
+  root.removeAllViews();wave=null;hint=null;arrow=null;shiftKey=null;expanded=null;keyboard=null;caption=null;transcript=null;
+  letterKeys.clear();letterChars.clear();
   finish=new Finish(m,Finish.current(m.personal.settings));accent=finish.s.accent;ink=finish.s.body;
   finish.bed(root);activeRow=0;
   wide=m.getResources().getConfiguration().orientation==2;
@@ -182,33 +239,45 @@ final class Panel {
    LinearLayout r=row(keyboard,h);
    if(i==1)r.addView(new Space(m),new LinearLayout.LayoutParams(0,1,.5f));
    if(i==2){
-    Glass.Key shift=key(r,m.num?"ABC":"",1.66f,m.upper?2:0,()->m.mode(()->{m.en=true;if(m.num)m.num=false;else m.upper=!m.upper;}));
-    if(!m.num)shift.symbol(SHIFT,"大写");
+    shiftKey=key(r,m.num?"ABC":"",1.66f,m.caps>0?2:0,m::shift);
+    if(!m.num){
+     shiftKey.symbol(SHIFT,m.caps==2?"大写锁定":"大写");
+     if(m.caps==2)shiftKey.setText("锁定");
+    }
    }
    for(char c:rows[i].toCharArray()){
-    Touch.Hit[] hit={null};Glass.Key t=key(r,String.valueOf(m.num||m.en&&!m.upper?c:Character.toUpperCase(c)),1,1,()->m.letter(c,hit[0]));
-    if(!m.num)t.setOnTouchListener((v,e)->{if(e.getActionMasked()==MotionEvent.ACTION_DOWN){hit[0]=m.personal.spatial()&&!m.en?new Touch.Hit(c,2*e.getX()/v.getWidth()-1,2*e.getY()/v.getHeight()-1):null;}return false;});
+    Touch.Hit[] hit={null};Glass.Key t=key(r,String.valueOf(m.num||m.en&&m.caps==0?c:Character.toUpperCase(c)),1,1,()->m.letter(c,hit[0]));
+    if(!m.num){
+     letterKeys.add(t);letterChars.add(c);
+     t.setOnTouchListener((v,e)->{
+      if(e.getActionMasked()==MotionEvent.ACTION_DOWN){
+       int vw=v.getWidth(),vh=v.getHeight();
+       hit[0]=m.personal.spatial()&&vw>0&&vh>0&&(!m.en||m.enCompose())?new Touch.Hit(c,2*e.getX()/vw-1,2*e.getY()/vh-1):null;
+      }return false;
+     });
+    }
    }
    if(i==1)r.addView(new Space(m),new LinearLayout.LayoutParams(0,1,.5f));
    if(i==2){Glass.Key del=key(r,"",1.66f,0,m::back);finish.cap(del,Skin.DELETE,i,8);del.symbol(DELETE,"退格");
     del.setOnLongClickListener(v->{new Runnable(){public void run(){if(v.isPressed()&&v.isShown()&&v.isAttachedToWindow()){m.back();v.postDelayed(this,78);}}}.run();return true;});}
   }
   activeRow=3;LinearLayout b=row(keyboard,h);
-  key(b,m.num?"返回":"123",1.6f,0,()->m.mode(()->{m.num=!m.num;m.upper=false;}));
-  key(b,",",1.08f,0,()->m.literal(m.en?",":"，")).setContentDescription("逗号");
+  key(b,m.num?"返回":"123",1.6f,0,()->m.mode(()->{m.num=!m.num;m.caps=0;}));
+  key(b,m.en?",":"，",1.08f,0,()->m.literal(m.en?",":"，")).setContentDescription("逗号");
   TextView space=key(b,"空格",3.35f,0,m::space);
   space.setOnLongClickListener(v->{if(m.personal.sensitive)return false;m.voice.start();return true;});
   space.setOnTouchListener(new View.OnTouchListener(){float x;boolean moved;
    public boolean onTouch(View v,MotionEvent e){int action=e.getActionMasked();
     if(action==MotionEvent.ACTION_DOWN){x=e.getX();moved=false;}
     if(action==MotionEvent.ACTION_MOVE&&m.py.isEmpty()&&Math.abs(e.getX()-x)>dp(15)){
-     v.cancelLongPress();v.setPressed(false);moved=true;m.boundary();m.refresh();
+     v.cancelLongPress();v.setPressed(false);
+     if(!moved){moved=true;m.prevEn="";m.boundary();m.refresh();}
      m.sendDownUpKeyEvents(e.getX()>x?KeyEvent.KEYCODE_DPAD_RIGHT:KeyEvent.KEYCODE_DPAD_LEFT);x=e.getX();
     }
     if(action==MotionEvent.ACTION_UP&&moved){v.setPressed(false);return true;}return false;
    }});
   key(b,m.en?".":"。",1.1f,0,()->m.literal(m.en?".":"。"));
-  key(b,m.en?"英":"中",1.18f,0,()->m.mode(()->{m.num=false;m.en=!m.en;m.upper=false;}));
+  key(b,m.en?"英":"中",1.18f,0,()->m.mode(()->{m.num=false;m.en=!m.en;m.caps=0;}));
   key(b,"",1.69f,2,m::enter).symbol(ENTER,"回车");
  }
 }
