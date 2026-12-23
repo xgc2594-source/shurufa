@@ -27,13 +27,15 @@ final class Finish {
   t.setTextColor(emphasis?s.accent:s.body);
   if(emphasis)t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
  }
- void first(TextView t){
+ void first(TextView t){first(t,false);}
+ void first(TextView t,boolean twoLine){
   if(s.selection!=0){
    t.setTextColor(s.is("pbt")?Color.WHITE:s.accent);
-   t.setBackground(new InsetDrawable(solid(s.selection,s.is("sage")?14:7),dp(1),dp(5),dp(1),dp(5)));
+   int vInset=dp(twoLine?2:5);
+   t.setBackground(new InsetDrawable(solid(s.selection,s.is("sage")?14:7),dp(1),vInset,dp(1),vInset));
   }else if(s.is("seal")){
    LayerDrawable g=new LayerDrawable(new Drawable[]{solid(0xffc85242,1)});
-   g.setLayerGravity(0,Gravity.BOTTOM|Gravity.FILL_HORIZONTAL);g.setLayerHeight(0,dp(2));g.setLayerInset(0,dp(8),0,dp(8),dp(3));t.setBackground(g);
+   g.setLayerGravity(0,Gravity.BOTTOM|Gravity.FILL_HORIZONTAL);g.setLayerHeight(0,dp(2));g.setLayerInset(0,dp(8),0,dp(8),dp(twoLine?1:3));t.setBackground(g);
   }
  }
  void cap(TextView t,int role,int row,int col){

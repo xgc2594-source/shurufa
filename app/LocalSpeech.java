@@ -13,10 +13,10 @@ final class LocalSpeech {
  final Handler main=new Handler(Looper.getMainLooper());
  final ExecutorService worker=Executors.newSingleThreadExecutor();
  private Mandarin decoder;
- private final Runnable retire=()->worker.execute(this::release);
+ private final Runnable retire=()->{if(!worker.isShutdown())worker.execute(this::release);};
  LocalSpeech(Context context){app=context.getApplicationContext();}
  private void release(){if(decoder!=null){decoder.close();decoder=null;}}
- void shutdown(){main.removeCallbacks(retire);worker.execute(this::release);worker.shutdown();}
+ void shutdown(){main.removeCallbacks(retire);if(!worker.isShutdown()){worker.execute(this::release);worker.shutdown();}}
  static String hash(File f)throws Exception{
   MessageDigest md=MessageDigest.getInstance("SHA-256");byte[] b=new byte[65536];
   try(InputStream in=new FileInputStream(f)){int n;while((n=in.read(b))>0)md.update(b,0,n);}
@@ -44,7 +44,7 @@ final class LocalSpeech {
   volatile boolean canceled,finish;
   final Cloud cloud;
   Session(Voice o,boolean p,boolean a){owner=o;punct=p;autoStop=a;cloud=o.mode==3?new Cloud():null;}
-  void start(){main.removeCallbacks(retire);worker.execute(this::run);}
+  void start(){main.removeCallbacks(retire);if(!worker.isShutdown())worker.execute(this::run);}
   void cancel(){canceled=true;if(cloud!=null)cloud.cancel();}
   void signal(Runnable task){main.post(()->{if(!canceled&&owner.session==this)task.run();});}
   void run(){
@@ -88,7 +88,7 @@ final class LocalSpeech {
     catch(LinkageError|IOException e){signal(()->owner.problem("离线引擎加载失败，检查可用空间或切换系统语音"));}
     catch(Exception e){signal(()->owner.problem("请检查麦克风是否被占用，或切换系统语音"));}
    finally{
-    if(mic!=null)mic.release();if(decoder!=null)decoder.reset();
+    if(mic!=null){try{mic.stop();}catch(RuntimeException ignored){}mic.release();}if(decoder!=null)decoder.reset();
     main.post(()->{if(!worker.isShutdown()&&owner.session==null){main.removeCallbacks(retire);main.postDelayed(retire,45000);}});
    }
   }

@@ -34,10 +34,15 @@ public class Setup extends Activity {
   String[] keys=data.keySet().toArray(new String[0]);if(keys.length==0){toast("暂时没有组合记录");return;}
   Arrays.sort(keys,(a,b)->Integer.compare((Integer)data.get(b),(Integer)data.get(a)));
   String[] lines=new String[keys.length];for(int i=0;i<keys.length;i++){
-   String[] parts=keys[i].split(":");lines[i]=parts[0]+"   ·   "+parts[2]+((Integer)data.get(keys[i])<2?"   待学习":"");
+   String[] parts=keys[i].split(":");
+   String head=parts.length>0?parts[0]:keys[i];
+   String abbr=parts.length>2?parts[2]:"";
+   lines[i]=head+"   ·   "+abbr+((Integer)data.get(keys[i])<2?"   待学习":"");
   }
   new AlertDialog.Builder(this).setTitle("组合词 · 点击查看或删除").setItems(lines,(d,i)->{
-   String[] parts=keys[i].split(":");new AlertDialog.Builder(this).setTitle(parts[0]).setMessage("全拼："+parts[1]+"\n简拼："+parts[2]+"\n混拼："+parts[3]+"、"+parts[4])
+   String[] parts=keys[i].split(":");
+   String body=parts.length>=5?("全拼："+parts[1]+"\n简拼："+parts[2]+"\n混拼："+parts[3]+"、"+parts[4]):keys[i];
+   new AlertDialog.Builder(this).setTitle(parts.length>0?parts[0]:keys[i]).setMessage(body)
     .setNegativeButton("返回",null).setPositiveButton("删除组合",(a,b)->{p.edit().remove(keys[i]).apply();toast("已删除");}).show();
   }).show();
  }
@@ -59,7 +64,7 @@ public class Setup extends Activity {
     try{if(token.isEmpty()&&has)settings.edit().putInt("voiceMode",3).apply();
      else if(token.matches("[!-~]{12,512}"))Cloud.save(settings,token);else{toast("请填写有效 API Key");return;}
      modeLabel();toast("已选择 DeepSeek，结束录音后转写");}catch(Exception err){toast("密钥保存失败");}
-   }).create();dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
+   }).create();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
  }
  public void onCreate(Bundle state){super.onCreate(state);
   settings=getSharedPreferences("prefs",0);shortcuts=getSharedPreferences("shortcuts",0);
@@ -75,11 +80,16 @@ public class Setup extends Activity {
   new Gallery(this,box);sections[0]=box.getChildCount();label("启用与试打",19);
   button("01   启用随心输入法",v->startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)));
   button("02   切换键盘",v->getSystemService(InputMethodManager.class).showInputMethodPicker());
-  EditText e=new EditText(this);e.setHint("点这里，再点键盘麦克风试说一句");e.setMinLines(2);box.addView(e);
-  label("剪贴板：没有拼音待选时，点键盘左上角「剪贴板」。点第一行粘贴当前文字，点刷新重新读取。最近粘贴仅保留在内存，支持单条删除和清空，不影响系统剪贴板。切到无痕会清空记录。",14);
-  label("输入拼音后，点麦克风旁的箭头展开或收起候选。≈ 表示纠错，· 表示只转换前半段。长按完整候选可置顶或取消置顶。点拼音保留原文；在空格上左右滑动移动光标。",14);
-  label("拼音与选词",19);
-  toggle("english","增强中英混输",true);toggle("reselect","选词后显示「重选」",true);
+  EditText e=new EditText(this);e.setHint("点这里，可试打中英文或点麦克风试说一句");e.setMinLines(2);box.addView(e);
+  label("剪贴板：没有待选字母时，点键盘左上角「剪贴板」。点第一行粘贴当前文字，点刷新重新读取。最近粘贴仅保留在内存，支持单条删除和清空，不影响系统剪贴板。切到无痕会清空记录。",14);
+  label("输入拼音或英文后，点麦克风旁的箭头展开或收起候选。≈ 表示纠错，· 表示只转换前半段。长按完整候选可置顶或取消置顶。点顶部输入串或回车保留原文；在空格上左右滑动移动光标。",14);
+  label("拼音与英文选词",19);
+  toggle("english","中文模式下增强中英混输",true);
+  toggle("enPredict","英文模式联想推荐与中文翻译",true);
+  toggle("enCorrect","英文模式拼写自动纠错",true);
+  toggle("enSpace","英文选词后自动空格",true);
+  label("英文模式下支持首字母、连续前缀、辅音缩写（如 msg、tmrw、kbrd）和后段词根（如 board、ware、tion）推荐关联词，并同步显示中文释义与下一词搭配；双击大写键可锁定全大写。密码、邮箱与网址栏保持直接输入。",14);
+  toggle("reselect","选词后显示「重选」",true);
   button("设置模糊音（8 组）",v->fuzzyMenu());
   label("整段上屏后 8 秒内可点「重选」，恢复原拼音。继续打字或移动光标即结束。长按候选可清除对应排序。默认不启用模糊音，≈ 表示独立的拼写纠错。",14);
   toggle("compose","自动造词 · 本地保存相邻词组",false);
@@ -101,6 +111,6 @@ public class Setup extends Activity {
   label("选词次数按月降低权重。触控只统计确认选词的按键偏移，每键至少 30 次后才参与纠错。点击键盘「学习中」即可暂停并隐藏个人建议。密码与敏感字段不学习。所有偏好保留在本机。",14);
   button("添加个人短语",v->phrase());button("查看与删除短语",v->manage());
   reset("清空置顶候选","pins");reset("重置触控模型","touch");reset("清除词频和联想记录","rank","links");
-  label("开源致谢",19);label("词典：万象拼音 amzxyz（CC BY 4.0），已筛选、去声调、重排并生成简拼索引。\n触控：SwiftFloris Contributors（Apache 2.0），移植并修改统计与判定逻辑。许可及来源见包内 assets。",14);
+  label("开源致谢",19);label("中文词典：万象拼音 amzxyz（CC BY 4.0），已筛选、去声调、重排并生成简拼索引。\n英文词典：ECDICT by skywind3000（MIT），已筛选常用词、词形变化与简明中文释义生成 en.bin。\n触控：SwiftFloris Contributors（Apache 2.0），移植并修改统计与判定逻辑。许可及来源见包内 assets。",14);
  }
 }

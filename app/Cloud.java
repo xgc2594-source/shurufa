@@ -29,7 +29,8 @@ final class Cloud {
   p.edit().putString("asrSecret",data).putInt("voiceMode",3).apply();
  }
  static String secret(SharedPreferences p)throws Exception{
-  String[] parts=p.getString("asrSecret","").split(":");Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+  String[] parts=p.getString("asrSecret","").split(":");if(parts.length!=2)throw new IOException();
+  Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
   c.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,Base64.getDecoder().decode(parts[0])));
   return new String(c.doFinal(Base64.getDecoder().decode(parts[1])),StandardCharsets.UTF_8);
  }
@@ -47,7 +48,7 @@ final class Cloud {
    if(stopped)throw new IOException();try(OutputStream o=h.getOutputStream()){if(stopped)throw new IOException();o.write(lead);o.write(wav);o.write(end);}
    int status=h.getResponseCode();if(status!=200)throw new Failure(status==401?"请检查 API Key":status==402?"请检查账户余额":status==429?"请求过多，请稍后重试":"转写失败：HTTP "+status);
    ByteArrayOutputStream buf=new ByteArrayOutputStream();try(InputStream in=h.getInputStream()){byte[] block=new byte[4096];int n;while((n=in.read(block))>0){if(stopped||buf.size()+n>262144)throw new IOException();buf.write(block,0,n);}}
-   return new JSONObject(buf.toString("UTF-8")).getString("text").trim();
+   return new JSONObject(buf.toString("UTF-8")).optString("text","").trim();
   }finally{active=null;h.disconnect();}
  }
 }

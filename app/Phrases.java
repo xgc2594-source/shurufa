@@ -36,8 +36,14 @@ final class Phrases {
    String name=lastText+o.text;
    String key=name+":"+lastKey+o.code+":"+lastAbbr+abbr+":"+lastKey+abbr+":"+lastAbbr+o.code;
    int count=store.getInt(key,0);
-   if(count==0&&store.getAll().size()>=LIMIT){
-    for(Map.Entry<String,?> entry:store.getAll().entrySet())if(Integer.valueOf(1).equals(entry.getValue())){store.edit().remove(entry.getKey()).apply();break;}
+   Map<String,?> all=store.getAll();
+   if(count==0&&all.size()>=LIMIT){
+    String victim=null;int low=Integer.MAX_VALUE;
+    for(Map.Entry<String,?> entry:all.entrySet()){
+     int v=entry.getValue() instanceof Integer?(Integer)entry.getValue():0;
+     if(v<low){low=v;victim=entry.getKey();if(v<=1)break;}
+    }
+    if(victim!=null)store.edit().remove(victim).apply();
    }
    if(count>0||store.getAll().size()<LIMIT){store.edit().putInt(key,Math.min(count+1,100)).apply();lookup=null;}
   }
@@ -46,7 +52,9 @@ final class Phrases {
  void suggest(List<Engine.Option> set,String raw){
   if(lookup==null){
    lookup=new HashMap<>();Map<String,?> data=store.getAll();
-   List<String> rows=new ArrayList<>(data.keySet());Collections.sort(rows);
+   List<String> rows=new ArrayList<>();
+   for(Map.Entry<String,?> entry:data.entrySet())if(entry.getValue() instanceof Integer)rows.add(entry.getKey());
+   Collections.sort(rows);
    rows.sort((a,b)->Integer.compare((Integer)data.get(b),(Integer)data.get(a)));
    for(String k:rows){if((Integer)data.get(k)<2)continue;
     String[] fields=k.split(":");for(int i=1;i<fields.length;i++){

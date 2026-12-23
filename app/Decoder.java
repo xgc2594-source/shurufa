@@ -58,19 +58,35 @@ final class Decoder {
  }
  static void fuzzy(Engine e,Engine.Choices out,String raw,int mask){
   if(mask==0||raw.length()>25)return;
-  int found=0;
-  for(int r=0;r<RULES.length&&found<10;r++){
-   if((mask&(1<<r))==0)continue;
-   String[] pair=RULES[r].split(" / ");
-   for(int i=0;i<raw.length()&&found<10;i++){
-    int side=raw.startsWith(pair[1],i)?1:raw.startsWith(pair[0],i)?0:-1;if(side<0)continue;
-    int end=i+pair[side].length();
-    if(r>=3&&(end==raw.length()||"aeiouv".indexOf(raw.charAt(end))<0))continue;
-    String alt=raw.substring(0,i)+pair[1-side]+raw.substring(end);
-    int p=e.find(alt);if(p<0)p=e.find("+"+alt);if(p<0)continue;
-    int count=Math.min(3,e.u(p++));
-    for(int j=0;j<count;j++){
-     out.add(new Engine.Option(e.word(p),raw,false,raw.length()));p+=2+e.u(p+1);found++;
+  ArrayDeque<String> queue=new ArrayDeque<>();
+  ArrayDeque<Integer> depths=new ArrayDeque<>();
+  HashSet<String> seen=new HashSet<>();
+  queue.add(raw);depths.add(0);seen.add(raw);
+  int found=0,probes=0;
+  while(!queue.isEmpty()&&found<10&&probes<48){
+   String cur=queue.poll();int depth=depths.poll();
+   if(depth>=2)continue;
+   for(int r=0;r<RULES.length&&found<10&&probes<48;r++){
+    if((mask&(1<<r))==0)continue;
+    String[] pair=RULES[r].split(" / ");
+    for(int i=0;i<cur.length()&&found<10&&probes<48;i++){
+     int side=cur.startsWith(pair[1],i)?1:cur.startsWith(pair[0],i)?0:-1;if(side<0)continue;
+     int end=i+pair[side].length();
+     if(r>=3&&(end==cur.length()||"aeiouv".indexOf(cur.charAt(end))<0))continue;
+     String alt=cur.substring(0,i)+pair[1-side]+cur.substring(end);
+     if(!seen.add(alt))continue;
+     probes++;
+     int p=e.find(alt);if(p<0)p=e.find("+"+alt);
+     if(p>=0){
+      int count=Math.min(3,e.u(p++));
+      for(int j=0;j<count;j++){
+       out.add(new Engine.Option(e.word(p),raw,false,raw.length()));p+=2+e.u(p+1);found++;
+      }
+     }else if(alt.length()>=5&&found<4){
+      String sent=e.sentence(alt);
+      if(sent!=null){out.add(new Engine.Option(sent,raw,false,raw.length()));found++;}
+     }
+     if(depth+1<2) {queue.add(alt);depths.add(depth+1);}
     }
    }
   }
