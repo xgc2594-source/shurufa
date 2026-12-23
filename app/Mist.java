@@ -37,11 +37,11 @@ public class Mist extends InputMethodService {
   if(old==null||c==null||personal.sensitive||!py.isEmpty()||voice.open())return;
   c.beginBatchEdit();
   try{
-   if(!old.valid(selStart,selEnd,c.getSelectedText(0),c.getTextBeforeCursor(old.choice.text.length(),0),SystemClock.uptimeMillis())){
+   if(!old.valid(selStart,selEnd,c.getSelectedText(0),c.getTextBeforeCursor(old.committed.length(),0),SystemClock.uptimeMillis())){
     boundary();refresh();msg("光标或文字已变化，已保留原文");return;
    }
-   if(!c.deleteSurroundingText(old.choice.text.length(),0)){msg("当前应用不支持重选");return;}
-   pending=null;ui.removeCallbacks(expiry);selStart=selEnd=old.end-old.choice.text.length();
+   if(!c.deleteSurroundingText(old.committed.length(),0)){msg("当前应用不支持重选");return;}
+   pending=null;ui.removeCallbacks(expiry);selStart=selEnd=old.end-old.committed.length();
    needSpace=false;py=old.raw;samples.clear();samples.addAll(old.hits);page=0;refresh();
   }finally{c.endBatchEdit();}
  }
@@ -72,14 +72,13 @@ public class Mist extends InputMethodService {
   selStart=e.initialSelStart;selEnd=e.initialSelEnd;
   int c=e.inputType&15,v=e.inputType&4080;
   secret=(c==1&&(v==128||v==144||v==224))||(c==2&&v==16);
-  boolean noSugFlag=(e.inputType&InputTypeFlags.NO_SUGGESTIONS)!=0;
-  noSuggest=secret||c!=1||v==32||v==16||v==208||noSugFlag;
+  // Only disable English composition in passwords, URIs, emails, and non-text fields (keep enabled in chat/search boxes that set NO_SUGGESTIONS).
+  noSuggest=secret||c!=1||v==32||v==16||v==208;
   boolean protect=secret||(e.imeOptions&EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)!=0||c!=1||v==32||v==16||v==208;
   personal.reset(protect,getResources().getConfiguration().orientation+":"+personal.settings.getInt("height",54));
   num=c==2||c==3;en=secret||(protect&&c!=1)||v==32||v==16||v==208;caps=0;
   if(isInputViewShown())draw();
  }
- private static final class InputTypeFlags { static final int NO_SUGGESTIONS=0x80000; }
  public void onStartInputView(EditorInfo info,boolean restart){super.onStartInputView(info,restart);draw();}
  void discard(){if(panel!=null&&panel.clipping)panel.closeList();if(voice!=null)voice.clear();clearCode();boundary();}
  void clearCode(){py="";samples.clear();first=null;page=0;options=Collections.emptyList();}
@@ -192,15 +191,17 @@ public class Mist extends InputMethodService {
    boundary();clearCode();refresh();
   }
  }
- void choose(Engine.Option o){
+ void choose(Engine.Option o){choose(o,false);}
+ void choose(Engine.Option o,boolean trailingSpace){
   String keyPy=en?py.toLowerCase(Locale.ROOT):py;
   if(!options.contains(o)||(!keyPy.startsWith(o.code)&&!o.fix)||o.used>samples.size())return;
   int cursor=selStart==selEnd?selStart:-1;long now=SystemClock.uptimeMillis();
-  if(!put(o.text))return;
+  String commit=trailingSpace&&o.used==py.length()?o.text+" ":o.text;
+  if(!put(commit))return;
   if(!personal.sensitive&&o.used==py.length()&&cursor>=0&&personal.settings.getBoolean("reselect",true)){
-   pending=new Reselect(o,py,samples,cursor,now);ui.postDelayed(expiry,Reselect.WINDOW);
+   pending=new Reselect(o,commit,py,samples,cursor,now);ui.postDelayed(expiry,Reselect.WINDOW);
   }else personal.confirm(engine,o,keyPy.substring(0,o.used),samples,now);
-  if(en&&o.used==py.length()){prevEn=o.text;needSpace=true;}
+  if(en&&o.used==py.length()){prevEn=o.text;needSpace=!trailingSpace;}
   else if(!en){prevEn="";needSpace=false;}
   samples.subList(0,o.used).clear();py=py.substring(o.used);page=0;refresh();
  }
@@ -208,10 +209,11 @@ public class Mist extends InputMethodService {
   if(py.isEmpty()){needSpace=false;literal(" ");return;}
   if(enCompose()){
    if(first!=null){
-    choose(first);
-    if(py.isEmpty()&&put(" "))needSpace=false;
-    refresh();
-   }else{raw();if(put(" "))needSpace=false;refresh();}
+    choose(first,true);
+   }else{
+    String rawText=py;
+    if(put(rawText+" ")){prevEn=rawText;needSpace=false;boundary();clearCode();refresh();}
+   }
    return;
   }
   if(first!=null&&!first.fix)choose(first);
