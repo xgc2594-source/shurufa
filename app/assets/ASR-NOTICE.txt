@@ -1,0 +1,15 @@
+Suixin 0.5 - offline Mandarin recognition
+
+sherpa-onnx v2.0.4, K2-FSA contributors. Apache License 2.0 (Sherpa-LICENSE.txt).
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4
+Unmodified Java binding subset under app/vendor. Android arm64-v8a JNI from
+sherpa-onnx-static-link-onnxruntime-2.0.4.aar
+SHA256 0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087
+ONNX Runtime, Microsoft Corporation. MIT license (ONNXRuntime-LICENSE.txt).
+https://github.com/microsoft/onnxruntime
+
+Chinese Zipformer Small streaming CTC, 2025-04-01, int8, Apache License 2.0.
+https://huggingface.co/csukuangfj/icefall-streaming-zipformer-small-ctc-zh-2025-04-01
+https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2
+Unmodified ONNX model and tokens. SHA256 of model.int8.onnx:
+68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a

@@ -1,0 +1,18 @@
+# Local build artifacts and signing material
+*.apk
+*.apk.idsig
+*.class
+*.dex
+build/
+build-*/
+.gradle/
+app/build-*/
+app/raw.apk
+app/aligned.apk
+app/Mist.apk
+app/test/out/
+app/test/asr/
+*.p12
+*.jks
+*.keystore
+pass

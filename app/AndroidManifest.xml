@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.suixin.mist" android:versionCode="11" android:versionName="0.6.4">
+<uses-permission android:name="android.permission.INTERNET"/>
+<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+<uses-permission android:name="android.permission.RECORD_AUDIO"/>
+<queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries>
+<application android:icon="@drawable/mist_icon" android:label="随心输入法" android:allowBackup="false" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.NoActionBar">
+<activity android:name=".Setup" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+<service android:name=".Mist" android:label="随心 · 简体拼音" android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true"><intent-filter><action android:name="android.view.InputMethod"/></intent-filter><meta-data android:name="android.view.im" android:resource="@xml/ime"/></service>
+</application></manifest>

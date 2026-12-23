@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' version '8.5.2' }
+android {
+ namespace 'app.suixin.mist'
+ compileSdk 34
+ defaultConfig { applicationId 'app.suixin.mist'; minSdk 26; targetSdk 34; versionCode 11; versionName '0.6.4' }
+ packaging { jniLibs { useLegacyPackaging = true } }
+ sourceSets { main {
+  manifest.srcFile 'AndroidManifest.xml'
+  java.srcDirs = ['.']; java.includes = ['Clips.java','Cloud.java','Levels.java','Mist.java','Panel.java','Personal.java','Setup.java','Engine.java','Touch.java','Voice.java','Glass.java','Decoder.java','Phrases.java','Reselect.java','Mandarin.java','LocalSpeech.java','Skin.java','Finish.java','Gallery.java','vendor/**/*.java']
+  jniLibs.srcDirs = ['lib']
+  res.srcDirs = ['res']; assets.srcDirs = ['assets']
+ } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+}

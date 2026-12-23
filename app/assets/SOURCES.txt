@@ -1,0 +1,6 @@
+Suixin 0.2 · source notices
+Touch.java: ported and modified for Java/Android by Suixin (2026). Copyright (C) 2026 The SwiftFloris Contributors. Apache-2.0, see Apache-2.0.txt and SwiftFloris-NOTICE.txt. Only statistical touch routines adapted, no English dictionary included.
+https://github.com/SysAdminDoc/SwiftFloris/blob/06c51f41da09cea6e16d4bd4d30433ebe68aace7/app/src/main/kotlin/dev/patrickgold/florisboard/ime/text/keyboard/AdaptiveTouchModel.kt
+words.bin: adaptation of 万象拼音 by amzxyz and contributors (zi, jichu, mixed dictionaries). CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ see CC-BY-4.0.txt. Changes: filter, normalize tones, reweight, add shortcuts, create initial keys, encode to binary. No endorsement implied.
+https://github.com/amzxyz/rime_wanxiang/tree/d9707efda8840d488d6199b4b4dd0c1e7dadbe62/dicts
+https://github.com/amzxyz/rime-wanxiang-data
